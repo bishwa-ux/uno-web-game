@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UNO - Play Against AI</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&display=swap" rel="stylesheet">
+    <style>
+        body {
+            background-color: #1a202c; /* Dark background */
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden; /* Prevent scrolling if possible */
+            touch-action: manipulation;
+        }
+
+        .uno-font {
+            font-family: 'Fredoka One', cursive;
+        }
+
+        .card {
+            width: 80px;
+            height: 120px;
+            border-radius: 8px;
+            border: 4px solid white;
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            user-select: none;
+            transition: transform 0.2s, box-shadow 0.2s;
+            margin: 0 -15px; /* Overlap cards */
+            flex-shrink: 0;
+            background-color: #222; /* Default/Back */
+        }
+
+        /* Responsive card sizes for mobile */
+        @media (max-width: 600px) {
+            .card {
+                width: 60px;
+                height: 90px;
+                margin: 0 -10px;
+                border-width: 3px;
+            }
+        }
+
+        .card.playable {
+            cursor: pointer;
+            box-shadow: 0 0 15px rgba(255, 255, 255, 0.5);
+            z-index: 10;
+        }
+
+        .card.playable:hover {
+            transform: translateY(-15px);
+            z-index: 20;
+        }
+
+        .card-inner-oval {
+            width: 80%;
+            height: 80%;
+            background-color: white;
+            border-radius: 50% / 60%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transform: rotate(-20deg);
+            box-shadow: inset 0 0 5px rgba(0,0,0,0.5);
+        }
+
+        .card-value {
+            font-size: 2.5rem;
+            transform: rotate(20deg);
+            text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+        }
+        
+        @media (max-width: 600px) {
+            .card-value { font-size: 1.8rem; }
+        }
+
+        .card-corner {
+            position: absolute;
+            font-size: 1rem;
+            font-weight: bold;
+            text-shadow: 1px 1px 0 #000;
+            -webkit-text-stroke: 1px black;
+        }
+
+        .card-corner.top-left { top: 2px; left: 4px; }
+        .card-corner.bottom-right { bottom: 2px; right: 4px; transform: rotate(180deg); }
+
+        /* UNO Colors */
+        .bg-uno-red { background-color: #ff5555; }
+        .bg-uno-blue { background-color: #5555ff; }
+        .bg-uno-green { background-color: #55aa55; }
+        .bg-uno-yellow { background-color: #ffaa00; }
+        .bg-uno-black { background-color: #222; }
+
+        .text-uno-red { color: #ff5555; }
+        .text-uno-blue { color: #5555ff; }
+        .text-uno-green { color: #55aa55; }
+        .text-uno-yellow { color: #ffaa00; }
+        .text-uno-black { color: #222; }
+        .text-white { color: white; -webkit-text-stroke: 0px; text-shadow: none;}
+
+        .card-back {
+            background: linear-gradient(135deg, #cc0000 0%, #990000 100%);
+            border-color: white;
+        }
+        .card-back::after {
+            content: 'UNO';
+            font-family: 'Fredoka One', cursive;
+            color: #ffaa00;
+            font-size: 1.5rem;
+            text-shadow: 2px 2px 0 black;
+            transform: rotate(-20deg);
+        }
+
+        .hand-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 140px;
+            padding: 10px;
+            max-width: 100vw;
+            overflow-x: auto;
+            /* Hide scrollbar */
+            -ms-overflow-style: none;  
+            scrollbar-width: none;  
+        }
+        .hand-container::-webkit-scrollbar { 
+            display: none; 
+        }
+
+        #draw-pile {
+            cursor: pointer;
+            transition: transform 0.1s;
+        }
+        #draw-pile:active {
+            transform: scale(0.95);
+        }
+
+        /* Modal Styles */
+        #modal-overlay {
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(4px);
+        }
+        
+        .color-btn {
+            width: 60px; height: 60px;
+            border-radius: 50%;
+            border: 3px solid white;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+        .color-btn:hover { transform: scale(1.1); }
+    </style>
+</head>
+<body class="flex flex-col h-screen w-full">
+
+    <!-- Top Log / Status -->
+    <div class="h-12 bg-gray-800 flex items-center justify-between px-4 shadow-md z-10 shrink-0">
+        <div class="font-bold uno-font text-xl text-yellow-400 tracking-wider">UNO</div>
+        <div id="status-message" class="text-sm md:text-base font-semibold animate-pulse text-center flex-1 mx-2">Game starting...</div>
+        <button id="restart-btn" class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm font-bold shadow">Restart</button>
+    </div>
+
+    <!-- Opponent (AI) Hand -->
+    <div class="flex-1 flex flex-col justify-center bg-gray-900 border-b border-gray-700 relative">
+        <div class="absolute top-2 left-0 w-full text-center text-gray-400 text-sm font-semibold">AI Opponent - <span id="ai-card-count">7</span> cards</div>
+        <div id="ai-hand" class="hand-container">
+            <!-- AI Cards injected here -->
+        </div>
+    </div>
+
+    <!-- Play Area (Discard & Draw) -->
+    <div class="flex-1 flex items-center justify-center bg-green-900 relative shadow-inner">
+        <!-- Current Color Indicator (Background glow) -->
+        <div id="color-glow" class="absolute inset-0 opacity-20 transition-colors duration-500"></div>
+
+        <div class="flex gap-4 md:gap-12 z-10">
+            <!-- Draw Pile -->
+            <div class="flex flex-col items-center">
+                <div class="text-xs mb-1 font-bold">Draw Pile</div>
+                <div id="draw-pile" class="card card-back shadow-xl"></div>
+            </div>
+
+            <!-- Discard Pile -->
+            <div class="flex flex-col items-center">
+                <div class="text-xs mb-1 font-bold">Discard Pile</div>
+                <div id="discard-pile" class="shadow-2xl">
+                    <!-- Top discard card injected here -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Player Hand -->
+    <div class="flex-1 flex flex-col justify-center bg-gray-800 border-t border-gray-700 relative">
+        <div class="absolute top-2 left-0 w-full text-center text-gray-300 text-sm font-semibold">Your Hand - <span id="player-card-count">7</span> cards</div>
+        <div id="player-hand" class="hand-container">
+            <!-- Player Cards injected here -->
+        </div>
+    </div>
+
+    <!-- Color Picker Modal -->
+    <div id="color-picker" class="fixed inset-0 z-50 hidden flex-col items-center justify-center" id="modal-overlay">
+        <div class="bg-gray-800 p-6 rounded-xl shadow-2xl border-2 border-gray-600 text-center">
+            <h2 class="text-2xl font-bold mb-6 uno-font">Choose Color</h2>
+            <div class="flex gap-4 justify-center">
+                <div class="color-btn bg-uno-red" onclick="selectColor('Red')"></div>
+                <div class="color-btn bg-uno-blue" onclick="selectColor('Blue')"></div>
+                <div class="color-btn bg-uno-green" onclick="selectColor('Green')"></div>
+                <div class="color-btn bg-uno-yellow" onclick="selectColor('Yellow')"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Game Over Modal -->
+    <div id="game-over" class="fixed inset-0 z-50 hidden flex-col items-center justify-center bg-black bg-opacity-90">
+        <div class="text-center">
+            <h1 id="winner-text" class="text-6xl font-bold mb-4 uno-font text-yellow-400 drop-shadow-lg">You Win!</h1>
+            <button onclick="initGame()" class="mt-8 bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-8 rounded-full text-xl shadow-[0_0_15px_rgba(59,130,246,0.5)] transition-all hover:scale-105">Play Again</button>
+        </div>
+    </div>
+
+    <script>
+        const COLORS = ['Red', 'Blue', 'Green', 'Yellow'];
+        const VALUES = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'Skip', 'Reverse', '+2'];
+        const WILDS = ['Wild', '+4'];
+
+        let deck = [];
+        let discardPile = [];
+        let playerHand = [];
+        let aiHand = [];
+        
+        let currentPlayer = 'player'; // 'player' or 'ai'
+        let currentColor = ''; // Keeps track of current active color (important for wilds)
+        let isAITurnActive = false; // Prevent player clicks during AI turn
+        let pendingWildAction = null; // Stores action to execute after color selection
+
+        // DOM Elements
+        const playerHandEl = document.getElementById('player-hand');
+        const aiHandEl = document.getElementById('ai-hand');
+        const discardPileEl = document.getElementById('discard-pile');
+        const drawPileEl = document.getElementById('draw-pile');
+        const statusEl = document.getElementById('status-message');
+        const colorGlowEl = document.getElementById('color-glow');
+        const colorPickerEl = document.getElementById('color-picker');
+        const gameOverEl = document.getElementById('game-over');
+        const winnerTextEl = document.getElementById('winner-text');
+        const pCountEl = document.getElementById('player-card-count');
+        const aCountEl = document.getElementById('ai-card-count');
+
+        function createDeck() {
+            let newDeck = [];
+            
+            // Colored cards
+            for (let color of COLORS) {
+                // One 0
+                newDeck.push({ color: color, value: '0', isWild: false });
+                // Two of 1-9, Skip, Reverse, +2
+                for (let i = 1; i < VALUES.length; i++) {
+                    newDeck.push({ color: color, value: VALUES[i], isWild: false });
+                    newDeck.push({ color: color, value: VALUES[i], isWild: false });
+                }
+            }
+            // Wild cards (4 of each)
+            for (let i = 0; i < 4; i++) {
+                newDeck.push({ color: 'Black', value: 'Wild', isWild: true });
+                newDeck.push({ color: 'Black', value: '+4', isWild: true });
+            }
+            
+            return shuffle(newDeck);
+        }
+
+        function shuffle(array) {
+            let currentIndex = array.length, randomIndex;
+            while (currentIndex != 0) {
+                randomIndex = Math.floor(Math.random() * currentIndex);
+                currentIndex--;
+                [array[currentIndex], array[randomIndex]] = [array[randomIndex], array[currentIndex]];
+            }
+            return array;
+        }
+
+        function initGame() {
+            deck = createDeck();
+            discardPile = [];
+            playerHand = [];
+            aiHand = [];
+            currentPlayer = 'player';
+            isAITurnActive = false;
+            gameOverEl.classList.add('hidden');
+            gameOverEl.style.display = ''; // Fix: Clear the inline flex style so it hides properly
+            colorPickerEl.style.display = 'none';
+
+            // Deal 7 cards to each
+            for (let i = 0; i < 7; i++) {
+                playerHand.push(deck.pop());
+                aiHand.push(deck.pop());
+            }
+
+            // Flip first card (ensure it's not a +4 to start, just to be fair)
+            let firstCard = deck.pop();
+            while (firstCard.value === '+4') {
+                deck.unshift(firstCard);
+                firstCard = deck.pop();
+            }
+            discardPile.push(firstCard);
+            
+            if (firstCard.isWild) {
+                currentColor = COLORS[Math.floor(Math.random() * COLORS.length)];
+                updateStatus(`Starting card is Wild. Color is ${currentColor}. Your turn!`);
+            } else {
+                currentColor = firstCard.color;
+                updateStatus('Game started. Your turn!');
+                
+                // If first card is action card, apply it immediately against player
+                if (firstCard.value === 'Skip' || firstCard.value === 'Reverse') {
+                     updateStatus(`First card is ${firstCard.value}. AI's Turn!`);
+                     currentPlayer = 'ai';
+                     setTimeout(playAITurn, 1500);
+                } else if (firstCard.value === '+2') {
+                     drawCards(playerHand, 2);
+                     updateStatus(`First card is +2. You draw 2. AI's Turn!`);
+                     currentPlayer = 'ai';
+                     setTimeout(playAITurn, 1500);
+                }
+            }
+
+            updateUI();
+        }
+
+        function getCardColorClass(color) {
+            switch(color) {
+                case 'Red': return 'bg-uno-red';
+                case 'Blue': return 'bg-uno-blue';
+                case 'Green': return 'bg-uno-green';
+                case 'Yellow': return 'bg-uno-yellow';
+                default: return 'bg-uno-black';
+            }
+        }
+        
+        function getTextColorClass(color) {
+            switch(color) {
+                case 'Red': return 'text-uno-red';
+                case 'Blue': return 'text-uno-blue';
+                case 'Green': return 'text-uno-green';
+                case 'Yellow': return 'text-uno-yellow';
+                default: return 'text-uno-black';
+            }
+        }
+
+        function createCardHTML(card, isHidden = false, isPlayable = false, index = -1) {
+            if (isHidden) {
+                return `<div class="card card-back"></div>`;
+            }
+
+            const bgClass = getCardColorClass(card.color);
+            const textClass = getTextColorClass(card.color);
+            let displayVal = card.value;
+            
+            // Format special symbols
+            if (displayVal === 'Skip') displayVal = '⊘';
+            if (displayVal === 'Reverse') displayVal = '⇄';
+            if (displayVal === 'Wild') displayVal = 'W';
+
+            const playableClass = isPlayable ? 'playable' : '';
+            const onClickAttr = isPlayable ? `onclick="handlePlayerPlay(${index})"` : '';
+
+            // White text for wild cards, colored text for normal cards inside the white oval
+            const innerTextClass = card.isWild ? 'text-uno-black' : textClass;
+
+            return `
+                <div class="card ${bgClass} ${playableClass} uno-font" ${onClickAttr} style="transform: rotate(${(Math.random() * 4) - 2}deg)">
+                    <div class="card-corner top-left text-white">${displayVal}</div>
+                    <div class="card-inner-oval">
+                        <span class="card-value ${innerTextClass}">${displayVal}</span>
+                    </div>
+                    <div class="card-corner bottom-right text-white">${displayVal}</div>
+                </div>
+            `;
+        }
+
+        function updateUI() {
+            // Update Discard Pile
+            const topCard = discardPile[discardPile.length - 1];
+            discardPileEl.innerHTML = createCardHTML(topCard);
+            
+            // Apply current color glow to background
+            colorGlowEl.className = `absolute inset-0 opacity-20 transition-colors duration-500 ${getCardColorClass(currentColor)}`;
+
+            // Update Player Hand
+            playerHandEl.innerHTML = '';
+            playerHand.forEach((card, index) => {
+                const isValid = currentPlayer === 'player' && !isAITurnActive && isValidPlay(card);
+                playerHandEl.innerHTML += createCardHTML(card, false, isValid, index);
+            });
+
+            // Update AI Hand
+            aiHandEl.innerHTML = '';
+            aiHand.forEach(card => {
+                aiHandEl.innerHTML += createCardHTML(card, true); // Hidden
+            });
+
+            pCountEl.innerText = playerHand.length;
+            aCountEl.innerText = aiHand.length;
+
+            // Check Win Condition
+            if (playerHand.length === 0) {
+                endGame('player');
+            } else if (aiHand.length === 0) {
+                endGame('ai');
+            }
+        }
+
+        function updateStatus(msg) {
+            statusEl.innerText = msg;
+        }
+
+        function isValidPlay(card) {
+            const topCard = discardPile[discardPile.length - 1];
+            
+            // Wild cards are always playable
+            if (card.isWild) return true;
+            
+            // Match current active color
+            if (card.color === currentColor) return true;
+            
+            // Match value of the top card (even if colors differ)
+            if (card.value === topCard.value) return true;
+
+            return false;
+        }
+
+        function drawCards(hand, amount) {
+            for (let i = 0; i < amount; i++) {
+                if (deck.length === 0) {
+                    // Reshuffle discard pile into deck, keeping top card
+                    const topCard = discardPile.pop();
+                    deck = shuffle(discardPile);
+                    discardPile = [topCard];
+                    updateStatus("Reshuffling discard pile into deck...");
+                }
+                if (deck.length > 0) {
+                    hand.push(deck.pop());
+                }
+            }
+        }
+
+        // Draw pile click handler
+        drawPileEl.addEventListener('click', () => {
+            if (currentPlayer !== 'player' || isAITurnActive || colorPickerEl.style.display === 'flex') return;
+            
+            drawCards(playerHand, 1);
+            
+            // Rule: If you draw a card, you can play it immediately if valid. 
+            // For simplicity in this implementation, drawing ends your turn unless you drew a playable card? 
+            // Standard UNO: You draw, if it's playable you can play it. If not, turn ends.
+            // Let's just automatically end turn to keep it simple, OR check if playable.
+            const drawnCard = playerHand[playerHand.length - 1];
+            if (isValidPlay(drawnCard)) {
+                updateStatus(`You drew a playable card! Click it to play, or draw again to skip.`);
+                // We'll let them play it by just updating UI and keeping it player's turn temporarily.
+                // But normally drawing implies you had nothing. Let's just end turn to keep AI flow smooth.
+                // Actually, let's strictly end turn on draw to avoid UI confusion for the user.
+                updateStatus(`You drew a card. AI's turn.`);
+                endTurnAndPassToAI();
+            } else {
+                updateStatus(`You drew a card. AI's turn.`);
+                endTurnAndPassToAI();
+            }
+        });
+
+        function handlePlayerPlay(index) {
+            if (currentPlayer !== 'player' || isAITurnActive) return;
+            
+            const card = playerHand[index];
+            if (!isValidPlay(card)) return;
+
+            // Remove from hand, add to discard
+            playerHand.splice(index, 1);
+            discardPile.push(card);
+            
+            processPlayedCard(card, 'player');
+        }
+
+        function processPlayedCard(card, playerType) {
+            if (card.isWild) {
+                if (playerType === 'player') {
+                    // Show color picker, pause game
+                    pendingWildAction = card.value;
+                    colorPickerEl.style.display = 'flex';
+                    updateUI();
+                    return; // execution resumes in selectColor()
+                } else {
+                    // AI chooses color
+                    currentColor = getAIColorChoice();
+                    updateStatus(`AI played ${card.value} and chose ${currentColor}.`);
+                    applyCardEffects(card.value, 'ai');
+                    return;
+                }
+            } else {
+                currentColor = card.color;
+                updateStatus(`${playerType === 'player' ? 'You' : 'AI'} played ${card.color} ${card.value}.`);
+                applyCardEffects(card.value, playerType);
+            }
+        }
+
+        // Called by UI modal buttons
+        window.selectColor = function(color) {
+            colorPickerEl.style.display = 'none';
+            currentColor = color;
+            updateStatus(`You played a Wild and chose ${currentColor}.`);
+            
+            const action = pendingWildAction;
+            pendingWildAction = null;
+            applyCardEffects(action, 'player');
+        };
+
+        function applyCardEffects(cardValue, playerType) {
+            let nextPlayer = playerType === 'player' ? 'ai' : 'player';
+            const opponentHand = playerType === 'player' ? aiHand : playerHand;
+            const opponentName = playerType === 'player' ? 'AI' : 'You';
+
+            // In 2-player UNO, Skip and Reverse both act as a Skip (current player gets another turn)
+            if (cardValue === 'Skip' || cardValue === 'Reverse') {
+                updateStatus(`${opponentName} was skipped! ${playerType === 'player' ? 'Your' : 'AI\'s'} turn again.`);
+                nextPlayer = playerType; // Turn stays with current player
+            } 
+            else if (cardValue === '+2') {
+                drawCards(opponentHand, 2);
+                updateStatus(`${opponentName} draws 2 and loses turn. ${playerType === 'player' ? 'Your' : 'AI\'s'} turn again.`);
+                nextPlayer = playerType; // Turn stays
+            }
+            else if (cardValue === '+4') {
+                drawCards(opponentHand, 4);
+                updateStatus(`${opponentName} draws 4 and loses turn. ${playerType === 'player' ? 'Your' : 'AI\'s'} turn again.`);
+                nextPlayer = playerType; // Turn stays
+            }
+
+            // UNO Call logic (simplified: auto-call for player)
+            if (playerType === 'player' && playerHand.length === 1) {
+                setTimeout(() => updateStatus("You have UNO!"), 500);
+            } else if (playerType === 'ai' && aiHand.length === 1) {
+                setTimeout(() => updateStatus("AI calls UNO!"), 500);
+            }
+
+            if (nextPlayer === 'ai') {
+                endTurnAndPassToAI();
+            } else {
+                currentPlayer = 'player';
+                isAITurnActive = false;
+                updateUI();
+            }
+        }
+
+        function endTurnAndPassToAI() {
+            currentPlayer = 'ai';
+            isAITurnActive = true;
+            updateUI();
+            setTimeout(playAITurn, 1500); // Small delay for realism
+        }
+
+        function playAITurn() {
+            if (currentPlayer !== 'ai' || aiHand.length === 0) return;
+
+            // Find valid cards
+            const validIndices = [];
+            for (let i = 0; i < aiHand.length; i++) {
+                if (isValidPlay(aiHand[i])) validIndices.push(i);
+            }
+
+            if (validIndices.length > 0) {
+                // Play first valid card (could be optimized, but this is fine for basic AI)
+                // Prefer colored cards over wild if possible to save wilds
+                let chosenIndex = validIndices[0];
+                for (let idx of validIndices) {
+                    if (!aiHand[idx].isWild) {
+                        chosenIndex = idx;
+                        break;
+                    }
+                }
+
+                const card = aiHand[chosenIndex];
+                aiHand.splice(chosenIndex, 1);
+                discardPile.push(card);
+                processPlayedCard(card, 'ai');
+            } else {
+                // Must draw
+                drawCards(aiHand, 1);
+                const drawnCard = aiHand[aiHand.length - 1];
+                
+                if (isValidPlay(drawnCard)) {
+                    // Play drawn card
+                    updateStatus(`AI drew a card and played it.`);
+                    aiHand.pop();
+                    discardPile.push(drawnCard);
+                    setTimeout(() => processPlayedCard(drawnCard, 'ai'), 1000);
+                } else {
+                    updateStatus(`AI drew a card. Your turn.`);
+                    currentPlayer = 'player';
+                    isAITurnActive = false;
+                    updateUI();
+                }
+            }
+        }
+
+        function getAIColorChoice() {
+            // Pick color AI has most of
+            const counts = { 'Red': 0, 'Blue': 0, 'Green': 0, 'Yellow': 0 };
+            for (let card of aiHand) {
+                if (!card.isWild) counts[card.color]++;
+            }
+            let bestColor = 'Red';
+            let max = counts['Red'];
+            for (let c of COLORS) {
+                if (counts[c] > max) {
+                    max = counts[c];
+                    bestColor = c;
+                }
+            }
+            // If hand is empty or only wilds, just pick random
+            if (max === 0) {
+                bestColor = COLORS[Math.floor(Math.random() * COLORS.length)];
+            }
+            return bestColor;
+        }
+
+        function endGame(winner) {
+            isAITurnActive = true; // Disable clicks
+            gameOverEl.classList.remove('hidden');
+            gameOverEl.style.display = 'flex';
+            if (winner === 'player') {
+                winnerTextEl.innerText = "You Win!";
+                winnerTextEl.className = "text-6xl font-bold mb-4 uno-font text-green-400 drop-shadow-lg";
+            } else {
+                winnerTextEl.innerText = "AI Wins!";
+                winnerTextEl.className = "text-6xl font-bold mb-4 uno-font text-red-500 drop-shadow-lg";
+            }
+        }
+
+        document.getElementById('restart-btn').addEventListener('click', initGame);
+
+        // Start the game on load
+        window.onload = initGame;
+    </script>
+</body>
+</html>
