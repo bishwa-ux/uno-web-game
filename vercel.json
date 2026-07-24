@@ -1,0 +1,9 @@
+{
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "/uno_game.html",
+      "permanent": false
+    }
+  ]
+}
